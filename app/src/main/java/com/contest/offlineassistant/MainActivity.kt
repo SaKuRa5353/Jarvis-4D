@@ -15,10 +15,10 @@ import androidx.lifecycle.lifecycleScope
 import com.contest.offlineassistant.intents.IntentRouter
 import com.contest.offlineassistant.metrics.MetricsManager
 import com.contest.offlineassistant.metrics.MetricsScreen
+import com.contest.offlineassistant.storage.ChatHistoryStore
 import com.contest.offlineassistant.stt.VoskRecognizerManager
 import com.contest.offlineassistant.tts.TtsManager
 import com.contest.offlineassistant.ui.ChatMessage
-import com.contest.offlineassistant.ui.ChatMessageListSaver
 import com.contest.offlineassistant.ui.MainScreen
 import com.contest.offlineassistant.ui.MessageSender
 import com.contest.offlineassistant.utils.NameManager
@@ -71,17 +71,29 @@ class MainActivity : ComponentActivity() {
             var showMetricsScreen by rememberSaveable { mutableStateOf(false) }
             var userName by rememberSaveable { mutableStateOf(NameManager.getUserName(this) ?: "") }
 
-            val chatMessages = rememberSaveable(saver = ChatMessageListSaver) {
-                mutableStateListOf(
-                    ChatMessage(
-                        sender = MessageSender.ASSISTANT,
-                        text = if (userName.isNotBlank()) {
-                            "Привет, $userName! Я офлайн голосовой помощник. Напишите или скажите «помоги» для списка всех команд."
-                        } else {
-                            "Привет! Я офлайн голосовой помощник. Напишите или скажите «помоги» для списка всех команд."
-                        }
-                    )
-                )
+            val chatMessages = remember {
+                mutableStateListOf<ChatMessage>().apply {
+                    addAll(ChatHistoryStore.load(this@MainActivity))
+                    if (isEmpty()) {
+                        add(
+                            ChatMessage(
+                                sender = MessageSender.ASSISTANT,
+                                text = if (userName.isNotBlank()) {
+                                    "Привет, $userName! Я офлайн голосовой помощник. Напишите или скажите «помоги» для списка всех команд."
+                                } else {
+                                    "Привет! Я офлайн голосовой помощник. Напишите или скажите «помоги» для списка всех команд."
+                                }
+                            )
+                        )
+                    }
+                }
+            }
+
+            // Сохраняем историю чата в JSON при каждом изменении
+            LaunchedEffect(chatMessages) {
+                snapshotFlow { chatMessages.toList() }.collect { messages ->
+                    ChatHistoryStore.save(this@MainActivity, messages)
+                }
             }
 
             // Listener for countdown timer completion

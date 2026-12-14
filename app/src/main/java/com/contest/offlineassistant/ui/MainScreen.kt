@@ -23,8 +23,6 @@ import androidx.compose.material.icons.filled.MicNone
 import androidx.compose.material.icons.filled.SettingsVoice
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.Saver
-import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,23 +49,6 @@ data class ChatMessage(
     val time: String = java.time.LocalTime.now().toString().take(5)
 )
 */
-
-val ChatMessageListSaver = Saver<SnapshotStateList<ChatMessage>, List<String>>(
-    save = { list -> list.flatMap { listOf(it.id, it.sender.name, it.text, it.time) } },
-    restore = { saved ->
-        val list = mutableStateListOf<ChatMessage>()
-        var i = 0
-        while (i + 3 < saved.size) {
-            val id = saved[i]
-            val sender = MessageSender.valueOf(saved[i + 1])
-            val text = saved[i + 2]
-            val time = saved[i + 3]
-            list.add(ChatMessage(id, sender, text, time))
-            i += 4
-        }
-        list
-    }
-)
 
 @Composable
 fun MainScreen(

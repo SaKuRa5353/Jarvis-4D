@@ -9,6 +9,7 @@ import android.os.CountDownTimer
 import android.os.Handler
 import android.os.Looper
 import android.provider.AlarmClock
+import com.contest.offlineassistant.storage.JsonStore
 import com.contest.offlineassistant.utils.AppLogger
 import com.contest.offlineassistant.utils.NameManager
 
@@ -19,6 +20,9 @@ data class PendingCommand(
 )
 
 object IntentRouter {
+    private const val NOTES_FILE = "notes.json"
+    private const val SHOPPING_FILE = "shopping.json"
+
     private lateinit var appContext: Context
     private var lastCommandResult: CommandResult? = null
     var pendingCommand: PendingCommand? = null
@@ -461,51 +465,48 @@ object IntentRouter {
         }
     }
 
+    // Заметки хранятся в JSON-файле notes.json (список строк)
     private fun saveNote(note: String) {
         if (!::appContext.isInitialized) return
-        val prefs = appContext.getSharedPreferences("offline_assistant_notes", Context.MODE_PRIVATE)
-        val notes = prefs.getStringSet("notes", mutableSetOf())?.toMutableSet() ?: mutableSetOf()
-        notes.add(note)
-        prefs.edit().putStringSet("notes", notes).apply()
+        val notes = getNotes().toMutableList()
+        if (!notes.contains(note)) {
+            notes.add(note)
+            JsonStore.saveStringArray(appContext, NOTES_FILE, notes)
+        }
     }
 
     private fun deleteNote(title: String): Boolean {
         if (!::appContext.isInitialized) return false
-        val prefs = appContext.getSharedPreferences("offline_assistant_notes", Context.MODE_PRIVATE)
-        val notes = prefs.getStringSet("notes", mutableSetOf())?.toMutableSet() ?: mutableSetOf()
-        val target = notes.firstOrNull { it.contains(title, ignoreCase = true) }
-        if (target != null) {
-            notes.remove(target)
-            prefs.edit().putStringSet("notes", notes).apply()
-            return true
-        }
-        return false
+        val notes = getNotes().toMutableList()
+        val target = notes.firstOrNull { it.contains(title, ignoreCase = true) } ?: return false
+        notes.remove(target)
+        JsonStore.saveStringArray(appContext, NOTES_FILE, notes)
+        return true
     }
 
     private fun clearAllNotes() {
         if (!::appContext.isInitialized) return
-        val prefs = appContext.getSharedPreferences("offline_assistant_notes", Context.MODE_PRIVATE)
-        prefs.edit().remove("notes").apply()
+        JsonStore.saveStringArray(appContext, NOTES_FILE, emptyList())
     }
 
     private fun getNotes(): List<String> {
         if (!::appContext.isInitialized) return emptyList()
-        val prefs = appContext.getSharedPreferences("offline_assistant_notes", Context.MODE_PRIVATE)
-        return prefs.getStringSet("notes", emptySet())?.toList() ?: emptyList()
+        return JsonStore.loadStringArray(appContext, NOTES_FILE)
     }
 
+    // Список покупок хранится в JSON-файле shopping.json (список строк)
     private fun saveShoppingItem(item: String) {
         if (!::appContext.isInitialized) return
-        val prefs = appContext.getSharedPreferences("offline_assistant_shopping", Context.MODE_PRIVATE)
-        val list = prefs.getStringSet("items", mutableSetOf())?.toMutableSet() ?: mutableSetOf()
-        list.add(item)
-        prefs.edit().putStringSet("items", list).apply()
+        val items = getShoppingItems().toMutableList()
+        if (!items.contains(item)) {
+            items.add(item)
+            JsonStore.saveStringArray(appContext, SHOPPING_FILE, items)
+        }
     }
 
     private fun getShoppingItems(): List<String> {
         if (!::appContext.isInitialized) return emptyList()
-        val prefs = appContext.getSharedPreferences("offline_assistant_shopping", Context.MODE_PRIVATE)
-        return prefs.getStringSet("items", emptySet())?.toList() ?: emptyList()
+        return JsonStore.loadStringArray(appContext, SHOPPING_FILE)
     }
 
     private fun getLastKnownLocation(): String {
