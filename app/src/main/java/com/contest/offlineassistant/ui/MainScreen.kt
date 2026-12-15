@@ -1,5 +1,6 @@
 package com.contest.offlineassistant.ui
 
+import android.annotation.SuppressLint
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -50,6 +51,7 @@ data class ChatMessage(
 )
 */
 
+@SuppressLint("UnusedBoxWithConstraintsScope")
 @Composable
 fun MainScreen(
     isModelLoaded: Boolean,

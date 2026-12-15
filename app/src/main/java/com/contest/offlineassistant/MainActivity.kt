@@ -2,6 +2,7 @@ package com.contest.offlineassistant
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
@@ -15,6 +16,7 @@ import androidx.lifecycle.lifecycleScope
 import com.contest.offlineassistant.intents.IntentRouter
 import com.contest.offlineassistant.metrics.MetricsManager
 import com.contest.offlineassistant.metrics.MetricsScreen
+import com.contest.offlineassistant.reminders.ReminderScheduler
 import com.contest.offlineassistant.storage.ChatHistoryStore
 import com.contest.offlineassistant.stt.VoskRecognizerManager
 import com.contest.offlineassistant.tts.TtsManager
@@ -36,6 +38,16 @@ class MainActivity : ComponentActivity() {
             voskManager.initModel(lifecycleScope)
         } else {
             Log.w(TAG, "RECORD_AUDIO permission denied")
+        }
+    }
+
+    private val requestNotificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            ReminderScheduler.restore(this)
+        } else {
+            Log.w(TAG, "POST_NOTIFICATIONS permission denied")
         }
     }
 
@@ -134,6 +146,16 @@ class MainActivity : ComponentActivity() {
                     MetricsManager.logCommandMetric(command, sttTime, routeTime, ttsStartTime, totalTime)
 
                     commandResult.action?.invoke()
+                    if (
+                        commandResult.requestNotificationPermission &&
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        ContextCompat.checkSelfPermission(
+                            this@MainActivity,
+                            Manifest.permission.POST_NOTIFICATIONS
+                        ) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        requestNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
                 }
 
                 MainScreen(
@@ -175,6 +197,11 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
         voskManager.cleanup()
         ttsManager.shutdown()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        ReminderScheduler.restore(this)
     }
 
     companion object {
