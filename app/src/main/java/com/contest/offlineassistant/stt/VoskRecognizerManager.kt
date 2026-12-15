@@ -15,8 +15,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.vosk.Model
 import org.vosk.Recognizer
-import java.io.File
-import java.util.zip.ZipInputStream
 
 class VoskRecognizerManager(private val context: Context) {
 
@@ -45,53 +43,17 @@ class VoskRecognizerManager(private val context: Context) {
         scope.launch(Dispatchers.IO) {
             try {
                 _statusMessage.value = "Распаковка модели в память..."
-                val modelDir = unpackModelFromAssets(context, "model-small.zip", "model")
-                model = Model(modelDir.absolutePath)
-                recognizer = Recognizer(model, sampleRate.toFloat())
+                val loadedModel = VoskModelLoader.load(context)
+                model = loadedModel
+                recognizer = Recognizer(loadedModel, sampleRate.toFloat())
                 _isModelLoaded.value = true
                 _statusMessage.value = "Модель готова. Нажмите и удерживайте для записи."
-                Log.d(TAG, "Vosk model unpacked and initialized successfully from ${modelDir.absolutePath}")
+                Log.d(TAG, "Vosk model unpacked and initialized successfully")
             } catch (e: Exception) {
                 _statusMessage.value = "Ошибка распаковки модели: ${e.localizedMessage}"
                 Log.e(TAG, "Failed to unpack Vosk model", e)
             }
         }
-    }
-
-    private fun unpackModelFromAssets(context: Context, zipAssetName: String, targetDirName: String): File {
-        val destDir = File(context.filesDir, targetDirName)
-        val uuidFile = File(destDir, "uuid")
-        if (!uuidFile.exists()) {
-            destDir.deleteRecursively()
-            destDir.mkdirs()
-            context.assets.open(zipAssetName).use { inputStream ->
-                ZipInputStream(inputStream).use { zis ->
-                    var zipEntry = zis.nextEntry
-                    while (zipEntry != null) {
-                        val fileName = zipEntry.name
-                        val idx = fileName.indexOf('/')
-                        val relativePath = if (idx != -1 && idx < fileName.length - 1) {
-                            fileName.substring(idx + 1)
-                        } else {
-                            ""
-                        }
-                        if (relativePath.isNotBlank()) {
-                            val newFile = File(destDir, relativePath)
-                            if (zipEntry.isDirectory) {
-                                newFile.mkdirs()
-                            } else {
-                                newFile.parentFile?.mkdirs()
-                                newFile.outputStream().use { fos ->
-                                    zis.copyTo(fos)
-                                }
-                            }
-                        }
-                        zipEntry = zis.nextEntry
-                    }
-                }
-            }
-        }
-        return destDir
     }
 
     fun startListening(onResult: (String) -> Unit) {
@@ -211,16 +173,35 @@ class VoskRecognizerManager(private val context: Context) {
     }
 
     fun cleanup() {
-        suppressUnused()
-    }
-
-    private fun suppressUnused() {
-        stopListening()
+        recordingJob?.cancel()
+        recordingJob = null
+        _isListening.value = false
+        audioRecord?.let { recorder ->
+            try {
+                if (recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                    recorder.stop()
+                }
+            } catch (e: IllegalStateException) {
+                Log.w(TAG, "AudioRecord was already stopped", e)
+            } finally {
+                recorder.release()
+            }
+        }
+        audioRecord = null
+        try {
+            recognizer?.close()
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to close Vosk recognizer", e)
+        }
         try {
             model?.close()
-        } catch (_: Exception) {}
-        model = null
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to close Vosk model", e)
+        }
         recognizer = null
+        model = null
+        _isModelLoaded.value = false
+        _statusMessage.value = "Модель не загружена"
     }
 
     companion object {

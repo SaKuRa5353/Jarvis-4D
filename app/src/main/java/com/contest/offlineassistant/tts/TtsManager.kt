@@ -3,8 +3,11 @@ package com.contest.offlineassistant.tts
 import android.content.Context
 import android.content.pm.PackageManager
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.util.Log
 import java.util.Locale
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 private val notesPronunciationPattern = Regex("(?iu)(?<![а-яё])заметки(?![а-яё])")
 private val semenPronunciationPattern = Regex("(?iu)(?<![а-яё])семен(?![а-яё])")
@@ -20,7 +23,14 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
     private var usingRhVoice = isRhVoiceInstalled()
     private var fallbackAttempted = false
     private var isInitialized = false
+    private var pendingSpeech: PendingSpeech? = null
+    private val completionCallbacks = ConcurrentHashMap<String, () -> Unit>()
     private var tts: TextToSpeech? = createEngine()
+
+    private data class PendingSpeech(
+        val text: String,
+        val onComplete: (() -> Unit)?
+    )
 
     override fun onInit(status: Int) {
         if (status != TextToSpeech.SUCCESS) {
@@ -67,8 +77,28 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
             Log.d("TtsManager", "Выбран голос: ${preferredVoice.name}")
         }
 
+        engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String) = Unit
+
+            override fun onDone(utteranceId: String) {
+                completionCallbacks.remove(utteranceId)?.invoke()
+            }
+
+            @Deprecated("Deprecated in Java")
+            override fun onError(utteranceId: String) {
+                completionCallbacks.remove(utteranceId)?.invoke()
+            }
+
+            override fun onError(utteranceId: String, errorCode: Int) {
+                completionCallbacks.remove(utteranceId)?.invoke()
+            }
+        })
         isInitialized = true
         Log.d("TtsManager", "TTS успешно инициализирован")
+        pendingSpeech?.also {
+            pendingSpeech = null
+            speakInitialized(it)
+        }
     }
 
     private fun isRhVoiceInstalled(): Boolean =
@@ -89,6 +119,8 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
     private fun fallbackToSystemEngine(reason: String) {
         if (!usingRhVoice || fallbackAttempted) {
             Log.e("TtsManager", reason)
+            pendingSpeech?.onComplete?.invoke()
+            pendingSpeech = null
             return
         }
         Log.w("TtsManager", "$reason; возвращаюсь к системному TTS")
@@ -99,15 +131,39 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
         tts = TextToSpeech(appContext, this)
     }
 
-    fun speak(text: String) {
+    fun speak(text: String, onComplete: (() -> Unit)? = null) {
         if (!isInitialized) {
-            Log.w("TtsManager", "TTS еще не инициализирован")
+            Log.d("TtsManager", "TTS еще не инициализирован; откладываю фразу")
+            pendingSpeech = PendingSpeech(text, onComplete)
             return
         }
-        tts?.speak(prepareRussianSpeech(text), TextToSpeech.QUEUE_FLUSH, null, null)
+        speakInitialized(PendingSpeech(text, onComplete))
+    }
+
+    private fun speakInitialized(speech: PendingSpeech) {
+        val engine = tts
+        if (engine == null) {
+            speech.onComplete?.invoke()
+            return
+        }
+        val utteranceId = speech.onComplete?.let { UUID.randomUUID().toString() }
+        if (utteranceId != null) {
+            completionCallbacks[utteranceId] = speech.onComplete
+        }
+        val result = engine.speak(
+            prepareRussianSpeech(speech.text),
+            TextToSpeech.QUEUE_FLUSH,
+            null,
+            utteranceId
+        )
+        if (result == TextToSpeech.ERROR && utteranceId != null) {
+            completionCallbacks.remove(utteranceId)?.invoke()
+        }
     }
 
     fun shutdown() {
+        pendingSpeech = null
+        completionCallbacks.clear()
         tts?.stop()
         tts?.shutdown()
         tts = null

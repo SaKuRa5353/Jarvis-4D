@@ -1,11 +1,13 @@
 package com.contest.offlineassistant
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -19,23 +21,28 @@ import com.contest.offlineassistant.metrics.MetricsScreen
 import com.contest.offlineassistant.reminders.ReminderScheduler
 import com.contest.offlineassistant.storage.ChatHistoryStore
 import com.contest.offlineassistant.stt.VoskRecognizerManager
+import com.contest.offlineassistant.stt.WakeWordService
 import com.contest.offlineassistant.tts.TtsManager
 import com.contest.offlineassistant.ui.ChatMessage
 import com.contest.offlineassistant.ui.MainScreen
 import com.contest.offlineassistant.ui.MessageSender
 import com.contest.offlineassistant.utils.NameManager
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
     private lateinit var ttsManager: TtsManager
     private lateinit var voskManager: VoskRecognizerManager
+    private var voskManagerPausedForWakeWord = false
 
     private val requestPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
         if (permissions[Manifest.permission.RECORD_AUDIO] == true) {
             Log.d(TAG, "RECORD_AUDIO permission granted")
-            voskManager.initModel(lifecycleScope)
+            if (!WakeWordService.isRunning.value) {
+                voskManager.initModel(lifecycleScope)
+            }
         } else {
             Log.w(TAG, "RECORD_AUDIO permission denied")
         }
@@ -51,11 +58,22 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val requestWakeWordNotificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            startWakeWordService()
+        } else {
+            Toast.makeText(this, "Для фонового режима нужно разрешить уведомления", Toast.LENGTH_LONG).show()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         ttsManager = TtsManager(this)
         voskManager = VoskRecognizerManager(this)
+        voskManagerPausedForWakeWord = WakeWordService.isRunning.value
         IntentRouter.init(this)
         MetricsManager.init(this)
 
@@ -68,10 +86,26 @@ class MainActivity : ComponentActivity() {
         val missing = requiredPermissions.filter {
             ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
         }
-        if (missing.isEmpty()) {
+        if (missing.isEmpty() && !WakeWordService.isRunning.value) {
             voskManager.initModel(lifecycleScope)
-        } else {
+        } else if (missing.isNotEmpty()) {
             requestPermissionLauncher.launch(requiredPermissions)
+        }
+
+        lifecycleScope.launch {
+            WakeWordService.isRunning.collect { running ->
+                if (!running && voskManagerPausedForWakeWord) {
+                    voskManagerPausedForWakeWord = false
+                    if (
+                        ContextCompat.checkSelfPermission(
+                            this@MainActivity,
+                            Manifest.permission.RECORD_AUDIO
+                        ) == PackageManager.PERMISSION_GRANTED
+                    ) {
+                        voskManager.initModel(lifecycleScope)
+                    }
+                }
+            }
         }
 
         setContent {
@@ -79,6 +113,8 @@ class MainActivity : ComponentActivity() {
             val isListening by voskManager.isListening.collectAsState()
             val statusMessage by voskManager.statusMessage.collectAsState()
             val recognizedText by voskManager.recognizedText.collectAsState()
+            val isWakeWordActive by WakeWordService.isRunning.collectAsState()
+            val wakeWordStatus by WakeWordService.status.collectAsState()
 
             var showMetricsScreen by rememberSaveable { mutableStateOf(false) }
             var userName by rememberSaveable { mutableStateOf(NameManager.getUserName(this) ?: "") }
@@ -105,6 +141,13 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(chatMessages) {
                 snapshotFlow { chatMessages.toList() }.collect { messages ->
                     ChatHistoryStore.save(this@MainActivity, messages)
+                }
+            }
+
+            LaunchedEffect(Unit) {
+                WakeWordService.chatHistory.collect { messages ->
+                    chatMessages.clear()
+                    chatMessages.addAll(messages)
                 }
             }
 
@@ -161,7 +204,8 @@ class MainActivity : ComponentActivity() {
                 MainScreen(
                     isModelLoaded = isModelLoaded,
                     isListening = isListening,
-                    statusMessage = statusMessage,
+                    isWakeWordActive = isWakeWordActive,
+                    statusMessage = if (isWakeWordActive) wakeWordStatus else statusMessage,
                     chatMessages = chatMessages,
                     userName = userName,
                     onSaveName = { name ->
@@ -182,6 +226,23 @@ class MainActivity : ComponentActivity() {
                     onStopListening = {
                         voskManager.stopListening()
                     },
+                    onToggleWakeWord = {
+                        if (isWakeWordActive) {
+                            stopService(Intent(this@MainActivity, WakeWordService::class.java))
+                        } else if (
+                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                            ContextCompat.checkSelfPermission(
+                                this@MainActivity,
+                                Manifest.permission.POST_NOTIFICATIONS
+                            ) != PackageManager.PERMISSION_GRANTED
+                        ) {
+                            requestWakeWordNotificationPermissionLauncher.launch(
+                                Manifest.permission.POST_NOTIFICATIONS
+                            )
+                        } else {
+                            startWakeWordService()
+                        }
+                    },
                     onSendCommand = { command ->
                         handleCommand(command)
                     },
@@ -197,6 +258,31 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
         voskManager.cleanup()
         ttsManager.shutdown()
+    }
+
+    private fun startWakeWordService() {
+        if (
+            ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            Toast.makeText(this, "Нет разрешения на использование микрофона", Toast.LENGTH_LONG).show()
+            return
+        }
+
+        voskManager.stopListening()
+        voskManager.cleanup()
+        voskManagerPausedForWakeWord = true
+        try {
+            ContextCompat.startForegroundService(
+                this,
+                Intent(this, WakeWordService::class.java).setAction(WakeWordService.ACTION_START)
+            )
+        } catch (e: Exception) {
+            voskManagerPausedForWakeWord = false
+            Log.e(TAG, "Failed to start background assistant service", e)
+            voskManager.initModel(lifecycleScope)
+            Toast.makeText(this, "Не удалось включить фоновый режим", Toast.LENGTH_LONG).show()
+        }
     }
 
     override fun onResume() {
