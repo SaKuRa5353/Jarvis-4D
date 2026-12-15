@@ -15,13 +15,15 @@ object JsonStore {
 
     fun file(context: Context, fileName: String): File = File(context.filesDir, fileName)
 
-    fun saveStringArray(context: Context, fileName: String, items: List<String>) {
-        try {
+    fun saveStringArray(context: Context, fileName: String, items: List<String>): Boolean {
+        return try {
             val array = JSONArray()
             items.forEach { array.put(it) }
             file(context, fileName).writeText(array.toString())
+            true
         } catch (e: Exception) {
             AppLogger.e(TAG, "Failed to save $fileName", e)
+            false
         }
     }
 
