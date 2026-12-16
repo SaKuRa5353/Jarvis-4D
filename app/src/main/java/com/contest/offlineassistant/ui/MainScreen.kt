@@ -1,5 +1,6 @@
 package com.contest.offlineassistant.ui
 
+import android.annotation.SuppressLint
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -50,16 +51,19 @@ data class ChatMessage(
 )
 */
 
+@SuppressLint("UnusedBoxWithConstraintsScope")
 @Composable
 fun MainScreen(
     isModelLoaded: Boolean,
     isListening: Boolean,
+    isWakeWordActive: Boolean,
     statusMessage: String,
     chatMessages: List<ChatMessage>,
     userName: String,
     onSaveName: (String) -> Unit,
     onStartListening: () -> Unit,
     onStopListening: () -> Unit,
+    onToggleWakeWord: () -> Unit,
     onSendCommand: (String) -> Unit,
     onOpenMetrics: () -> Unit
 ) {
@@ -132,7 +136,13 @@ fun MainScreen(
                                 .weight(1.3f)
                                 .fillMaxHeight()
                         ) {
-                            HeaderSection(statusMessage = statusMessage, onOpenMetrics = onOpenMetrics)
+                            HeaderSection(
+                                statusMessage = statusMessage,
+                                isWakeWordActive = isWakeWordActive,
+                                canToggleWakeWord = isWakeWordActive || (isModelLoaded && !isListening),
+                                onToggleWakeWord = onToggleWakeWord,
+                                onOpenMetrics = onOpenMetrics
+                            )
                             Spacer(modifier = Modifier.height(16.dp))
                             ChatFeed(
                                 messages = chatMessages,
@@ -150,12 +160,12 @@ fun MainScreen(
                         ) {
                             Spacer(modifier = Modifier.height(20.dp))
                             PttButtonWithVisualizer(
-                                isModelLoaded = isModelLoaded,
+                                isModelLoaded = isModelLoaded && !isWakeWordActive,
                                 isListening = isListening,
                                 interactionSource = interactionSource
                             )
                             Spacer(modifier = Modifier.height(20.dp))
-                            InputArea(onSendCommand = onSendCommand)
+                            InputArea(onSendCommand = onSendCommand, enabled = !isWakeWordActive)
                         }
                     }
                 } else {
@@ -163,7 +173,13 @@ fun MainScreen(
                         modifier = Modifier.fillMaxSize(),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        HeaderSection(statusMessage = statusMessage, onOpenMetrics = onOpenMetrics)
+                    HeaderSection(
+                        statusMessage = statusMessage,
+                        isWakeWordActive = isWakeWordActive,
+                        canToggleWakeWord = isWakeWordActive || (isModelLoaded && !isListening),
+                        onToggleWakeWord = onToggleWakeWord,
+                        onOpenMetrics = onOpenMetrics
+                    )
 
                         Spacer(modifier = Modifier.height(12.dp))
 
@@ -183,12 +199,12 @@ fun MainScreen(
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             PttButtonCompact(
-                                isModelLoaded = isModelLoaded,
+                                isModelLoaded = isModelLoaded && !isWakeWordActive,
                                 isListening = isListening,
                                 interactionSource = interactionSource
                             )
                             Box(modifier = Modifier.weight(1f)) {
-                                InputArea(onSendCommand = onSendCommand)
+                                InputArea(onSendCommand = onSendCommand, enabled = !isWakeWordActive)
                             }
                         }
                     }
@@ -275,44 +291,75 @@ fun OnboardingNameDialog(onConfirm: (String) -> Unit) {
 }
 
 @Composable
-fun HeaderSection(statusMessage: String, onOpenMetrics: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                imageVector = Icons.Default.SettingsVoice,
-                contentDescription = null,
-                tint = Color(0xFF00F0FF),
-                modifier = Modifier.size(32.dp)
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Column {
-                Text(
-                    text = "Ассистент 4D",
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                    color = Color(0xFFF8FAFC)
+fun HeaderSection(
+    statusMessage: String,
+    isWakeWordActive: Boolean,
+    canToggleWakeWord: Boolean,
+    onToggleWakeWord: () -> Unit,
+    onOpenMetrics: () -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Default.SettingsVoice,
+                    contentDescription = null,
+                    tint = Color(0xFF00F0FF),
+                    modifier = Modifier.size(32.dp)
                 )
-                Text(
-                    text = statusMessage,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Color(0xFF94A3B8)
+                Spacer(modifier = Modifier.width(10.dp))
+                Column {
+                    Text(
+                        text = "Ассистент 4D",
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        color = Color(0xFFF8FAFC)
+                    )
+                    Text(
+                        text = statusMessage,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color(0xFF94A3B8)
+                    )
+                }
+            }
+
+            IconButton(
+                onClick = onOpenMetrics,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Color(0xFF1E293B).copy(alpha = 0.5f))
+            ) {
+                Icon(
+                    imageVector = Icons.Default.BarChart,
+                    contentDescription = "Метрики",
+                    tint = Color(0xFF00F0FF)
                 )
             }
         }
 
-        IconButton(
-            onClick = onOpenMetrics,
-            modifier = Modifier
-                .clip(CircleShape)
-                .background(Color(0xFF1E293B).copy(alpha = 0.5f))
+        Spacer(modifier = Modifier.height(8.dp))
+        Button(
+            onClick = onToggleWakeWord,
+            enabled = canToggleWakeWord,
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = if (isWakeWordActive) Color(0xFF9F1239) else Color(0xFF0E7490)
+            )
         ) {
             Icon(
-                imageVector = Icons.Default.BarChart,
-                contentDescription = "Метрики",
-                tint = Color(0xFF00F0FF)
+                imageVector = if (isWakeWordActive) Icons.Filled.Mic else Icons.Filled.MicNone,
+                contentDescription = null
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = if (isWakeWordActive) {
+                    "Выключить фоновое прослушивание"
+                } else {
+                    "Включить фоновое прослушивание"
+                }
             )
         }
     }
@@ -523,12 +570,13 @@ fun PttButtonWithVisualizer(
 }
 
 @Composable
-fun InputArea(onSendCommand: (String) -> Unit) {
+fun InputArea(onSendCommand: (String) -> Unit, enabled: Boolean = true) {
     var typedCommand by remember { mutableStateOf("") }
 
     OutlinedTextField(
         value = typedCommand,
         onValueChange = { typedCommand = it },
+        enabled = enabled,
         placeholder = { Text("Введите команду...", color = Color(0xFF64748B)) },
         modifier = Modifier.fillMaxWidth(),
         singleLine = true,
@@ -550,6 +598,7 @@ fun InputArea(onSendCommand: (String) -> Unit) {
         ),
         trailingIcon = {
             IconButton(
+                enabled = enabled,
                 onClick = {
                     if (typedCommand.isNotBlank()) {
                         onSendCommand(typedCommand)
@@ -580,12 +629,14 @@ fun MainScreenPreview() {
     MainScreen(
         isModelLoaded = true,
         isListening = false,
+        isWakeWordActive = false,
         statusMessage = "Модель готова к работе",
         chatMessages = sampleMessages,
         userName = "Алексей",
         onSaveName = {},
         onStartListening = {},
         onStopListening = {},
+        onToggleWakeWord = {},
         onSendCommand = {},
         onOpenMetrics = {}
     )

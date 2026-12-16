@@ -50,4 +50,58 @@ class DialogContextTest {
         assertEquals("Операция отменена", res2.speech)
         assertNull(IntentRouter.pendingCommand)
     }
+
+    @Test
+    fun testMarkShoppingItemClarificationFlow() {
+        IntentRouter.clearPendingCommand()
+
+        val prompt = IntentRouter.route("отметь как купленное")
+        assertEquals("Какой товар отметить купленным?", prompt.speech)
+        assertEquals("mark_shopping_purchased", IntentRouter.pendingCommand?.intentName)
+
+        val result = IntentRouter.route("молоко")
+        assertTrue(result.speech.contains("Товар «молоко» не найден"))
+        assertNull(IntentRouter.pendingCommand)
+    }
+
+    @Test
+    fun testRemoveShoppingItemClarificationFlow() {
+        IntentRouter.clearPendingCommand()
+
+        val prompt = IntentRouter.route("удали товар")
+        assertEquals("Какой товар удалить из списка покупок?", prompt.speech)
+        assertEquals("remove_shopping", IntentRouter.pendingCommand?.intentName)
+
+        val result = IntentRouter.route("молоко")
+        assertTrue(result.speech.contains("Товар «молоко» не найден"))
+        assertNull(IntentRouter.pendingCommand)
+    }
+
+    @Test
+    fun testEditNoteClarificationFlow() {
+        IntentRouter.clearPendingCommand()
+
+        val prompt = IntentRouter.route("измени заметку")
+        assertEquals("Какую заметку изменить?", prompt.speech)
+        assertEquals("edit_note_select", IntentRouter.pendingCommand?.intentName)
+
+        val result = IntentRouter.route("купить молоко")
+        assertTrue(result.speech.contains("Заметка «купить молоко» не найдена"))
+        assertNull(IntentRouter.pendingCommand)
+    }
+
+    @Test
+    fun testNoteAndShoppingAliasesAreRouted() {
+        IntentRouter.clearPendingCommand()
+
+        assertEquals("У вас нет заметок", IntentRouter.route("что в заметках").speech)
+        assertEquals("Список покупок пуст", IntentRouter.route("покажи покупки").speech)
+    }
+
+    @Test
+    fun testReminderAliasesAreRouted() {
+        IntentRouter.clearPendingCommand()
+
+        assertEquals("Напоминаний пока нет", IntentRouter.route("какие напоминания").speech)
+    }
 }

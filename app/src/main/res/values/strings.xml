@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Офлайн Ассистент 4D</string>
+    <string name="notes_accessibility_description">Позволяет ассистенту управлять приложением «Заметки»: находить, редактировать и удалять заметки по вашей голосовой команде.</string>
 </resources>
