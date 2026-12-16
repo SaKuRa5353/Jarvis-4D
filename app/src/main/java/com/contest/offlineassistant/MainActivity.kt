@@ -16,6 +16,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.contest.offlineassistant.intents.IntentRouter
+import com.contest.offlineassistant.intents.NotesAutomationManager
 import com.contest.offlineassistant.metrics.MetricsManager
 import com.contest.offlineassistant.metrics.MetricsScreen
 import com.contest.offlineassistant.reminders.ReminderScheduler
@@ -156,6 +157,25 @@ class MainActivity : ComponentActivity() {
                 IntentRouter.onTimerFinishedListener = { message ->
                     chatMessages.add(ChatMessage(sender = MessageSender.ASSISTANT, text = message))
                     ttsManager.speak(message)
+                }
+            }
+
+            // Listener для результата чтения списка системных заметок
+            LaunchedEffect(Unit) {
+                NotesAutomationManager.onNotesListReadyListener = { notes ->
+                    val message: String
+                    val speech: String
+                    if (notes.isNullOrEmpty()) {
+                        // Пустой список — либо нет заметок, либо не смогли прочитать
+                        // структуру UI на этом устройстве.
+                        message = "На этом устройстве чтение системных заметок не поддерживается."
+                        speech = "На этом устройстве чтение системных заметок не поддерживается"
+                    } else {
+                        message = "Заметки на телефоне:\n" + notes.joinToString("\n• ", prefix = "• ")
+                        speech = "Заметки на телефоне: ${notes.joinToString(", ")}"
+                    }
+                    chatMessages.add(ChatMessage(sender = MessageSender.ASSISTANT, text = message))
+                    ttsManager.speak(speech)
                 }
             }
 
