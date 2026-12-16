@@ -10,6 +10,7 @@ import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -71,6 +72,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
 
         ttsManager = TtsManager(this)
         voskManager = VoskRecognizerManager(this)
@@ -195,7 +197,13 @@ class MainActivity : ComponentActivity() {
                     val routeEnd = SystemClock.elapsedRealtime()
 
                     // Добавляем ответ ассистента в чат
-                    chatMessages.add(ChatMessage(sender = MessageSender.ASSISTANT, text = commandResult.screenText))
+                    chatMessages.add(
+                        ChatMessage(
+                            sender = MessageSender.ASSISTANT,
+                            text = commandResult.screenText,
+                            helpCategories = commandResult.helpCategories
+                        )
+                    )
 
                     val ttsStart = SystemClock.elapsedRealtime()
                     ttsManager.speak(commandResult.speech)
