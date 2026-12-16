@@ -6,5 +6,6 @@ data class ChatMessage(
     val id: String = java.util.UUID.randomUUID().toString(),
     val sender: MessageSender,
     val text: String,
-    val time: String = android.text.format.DateFormat.format("HH:mm", System.currentTimeMillis()).toString()
+    val time: String = android.text.format.DateFormat.format("HH:mm", System.currentTimeMillis()).toString(),
+    val helpCategories: List<HelpCategory>? = null
 )
